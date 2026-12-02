@@ -2,7 +2,7 @@
 """Launch a build or installed binary, check QML loading and second-instance activation.
 
 On Windows run this only in a disposable CI account: QStandardPaths uses that user's
-AppData. Linux and macOS use temporary configuration directories.
+AppData. For Flatpak pass --flatpak with a disposable HOME.
 """
 import json
 import os
@@ -13,6 +13,7 @@ import tempfile
 import time
 
 binary = str(Path(sys.argv[1]).resolve())
+flatpak = sys.argv[2:] == ["--flatpak"]
 with tempfile.TemporaryDirectory() as config, tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
     macos = sys.platform == "darwin"
     platform = "cocoa" if macos else "windows" if os.name == "nt" else "offscreen"
@@ -20,7 +21,12 @@ with tempfile.TemporaryDirectory() as config, tempfile.TemporaryFile(mode="w+", 
            "QT_QUICK_BACKEND": "software", "QT_FORCE_STDERR_LOGGING": "1"}
     if macos:
         env.update(HOME=config, CFFIXED_USER_HOME=config)
-    config_root = Path(config, "Library", "Preferences") if macos else Path(config)
+    if flatpak:
+        config_root = Path.home() / ".var/app/com.brightless.Brightless/config"
+    elif macos:
+        config_root = Path(config, "Library", "Preferences")
+    else:
+        config_root = Path(config)
     if os.name != "nt":
         settings = config_root / "brightless" / "settings.json"
         settings.parent.mkdir(parents=True)
@@ -36,7 +42,8 @@ with tempfile.TemporaryDirectory() as config, tempfile.TemporaryFile(mode="w+", 
             raise RuntimeError(f"Primary exited: {first.returncode}")
         if os.name != "nt":
             lock = config_root / "brightless" / "instance.lock"
-            if not lock.is_file() or lock.read_text().splitlines()[0] != str(first.pid):
+            # Flatpak uses a separate PID namespace for the app.
+            if not lock.is_file() or (not flatpak and lock.read_text().splitlines()[0] != str(first.pid)):
                 raise RuntimeError("Primary did not lock the isolated configuration directory")
         for args in (["--autostart"], []):
             subprocess.run([binary, *args], env=env, stdout=log, stderr=log, check=True, timeout=15)

@@ -20,4 +20,4 @@ cat > /work/launch <<'SH'
 exec flatpak run --user --env=QT_QPA_PLATFORM=offscreen --env=QT_QUICK_BACKEND=software --env=QT_FORCE_STDERR_LOGGING=1 com.brightless.Brightless "$@"
 SH
 chmod +x /work/launch
-dbus-run-session -- python3 /src/tests/app_smoke_test.py /work/launch
+dbus-run-session -- python3 /src/tests/app_smoke_test.py /work/launch --flatpak

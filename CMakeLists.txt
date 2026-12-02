@@ -165,22 +165,18 @@ if(BUILD_TESTING)
     add_test(NAME translations COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/translations_test.py
         ${CMAKE_CURRENT_SOURCE_DIR}/src/qt/qml ${CMAKE_CURRENT_SOURCE_DIR}/translations)
-    set(test_qpa offscreen)
-    if(APPLE)
-        set(test_qpa cocoa)
-    endif()
     if(TARGET Qt6::qmltestrunner)
-        # Native Windows styling needs window handles unavailable with the offscreen platform.
+        # Use the same focus and input behavior for synthetic tests on every host.
         add_test(NAME timing-ui COMMAND Qt6::qmltestrunner
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_timing_page.qml)
         set_tests_properties(timing-ui PROPERTIES TIMEOUT 30
-            ENVIRONMENT "QT_QPA_PLATFORM=${test_qpa};QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
         foreach(ui_test IN ITEMS monitor_slider monitor_card settings_window global_shortcuts night_light_settings location_map sdr_brightness_card)
             string(REPLACE "_" "-" test_name "${ui_test}")
             add_test(NAME ${test_name}-ui COMMAND Qt6::qmltestrunner
                 -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_${ui_test}.qml)
             set_tests_properties(${test_name}-ui PROPERTIES TIMEOUT 30
-                ENVIRONMENT "QT_QPA_PLATFORM=${test_qpa};QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
+                ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
         endforeach()
         if(WIN32)
             set_property(TEST timing-ui monitor-slider-ui monitor-card-ui settings-window-ui global-shortcuts-ui night-light-settings-ui location-map-ui sdr-brightness-card-ui
@@ -191,8 +187,12 @@ if(BUILD_TESTING)
     target_include_directories(brightless_theme_test PRIVATE src)
     target_link_libraries(brightless_theme_test PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Widgets)
     add_test(NAME theme COMMAND brightless_theme_test)
+    set(theme_qpa offscreen)
+    if(APPLE)
+        set(theme_qpa cocoa)
+    endif()
     set_tests_properties(theme PROPERTIES TIMEOUT 30
-        ENVIRONMENT "QT_QPA_PLATFORM=${test_qpa};QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
+        ENVIRONMENT "QT_QPA_PLATFORM=${theme_qpa};QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
         set_property(TEST theme APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
     endif()

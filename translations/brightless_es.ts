@@ -284,6 +284,10 @@
         <translation>DDC</translation>
     </message>
     <message>
+        <source>Automatically reconnect DDC monitors</source>
+        <translation>Reconectar automáticamente los monitores DDC</translation>
+    </message>
+    <message>
         <source>Delay to send DDC signal</source>
         <translation>Retraso antes de enviar la señal DDC</translation>
     </message>

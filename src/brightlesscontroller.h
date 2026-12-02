@@ -33,6 +33,7 @@ class BrightlessController : public QObject
     Q_PROPERTY(int battery_percent READ batteryPercent NOTIFY batteryPercentChanged)
     Q_PROPERTY(bool use_12_hour_time READ use12HourTime WRITE setUse12HourTime NOTIFY timeFormatChanged)
     Q_PROPERTY(bool close_to_tray READ closeToTray WRITE setCloseToTray NOTIFY closeToTrayChanged)
+    Q_PROPERTY(bool auto_ddc_reconnect READ autoDdcReconnect WRITE setAutoDdcReconnect NOTIFY autoDdcReconnectChanged)
     Q_PROPERTY(bool hide_on_tray_click READ hideOnTrayClick WRITE setHideOnTrayClick NOTIFY hideOnTrayClickChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
     Q_PROPERTY(bool autostart_as_tray_icon READ autostartAsTrayIcon WRITE setAutostartAsTrayIcon NOTIFY autostartAsTrayIconChanged)
@@ -59,6 +60,8 @@ public:
     int revision() const;
     bool closeToTray() const;
     void setCloseToTray(bool value);
+    bool autoDdcReconnect() const { return autoDdcReconnect_; }
+    void setAutoDdcReconnect(bool enabled);
     bool hideOnTrayClick() const;
     void setHideOnTrayClick(bool value);
     bool autostart() const;
@@ -145,6 +148,7 @@ signals:
     void batteryPercentChanged();
     void timeFormatChanged();
     void closeToTrayChanged();
+    void autoDdcReconnectChanged();
     void hideOnTrayClickChanged();
     void autostartChanged();
     void autostartAsTrayIconChanged();
@@ -179,6 +183,8 @@ private:
     void sendVcp(Monitor &monitor,
                  std::initializer_list<std::pair<std::uint8_t, std::uint16_t>> writes);
     void flushDdcWrites();
+    void checkDdcAvailability();
+    void scanMonitors(bool retryIfIncomplete);
     void loadSettings();
     void saveSettings();
 
@@ -187,6 +193,9 @@ private:
     QString disconnectedMonitorId_;
     bool loading_ = false;
     bool rescanRequested_ = false;
+    QStringList availableDdcDevices_;
+    bool retryDdcReconnect_ = false;
+    QTimer reconnectTimer_;
     QTimer settingsTimer_;
     QTimer timingTimer_;
     QTimer batteryTimer_;
@@ -206,6 +215,7 @@ private:
     bool vcpPerMonitor_ = false;
     QHash<QString, QHash<int, int>> monitorVcpCodes_;
     bool closeToTray_ = true;
+    bool autoDdcReconnect_ = true;
     bool hideOnTrayClick_ = true;
     bool autostartAsTrayIcon_ = false;
     bool plasmaGlobalShortcuts_ = false;

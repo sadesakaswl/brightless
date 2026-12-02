@@ -13,7 +13,6 @@
 #include <QScreen>
 #include <QQuickStyle>
 #include <QTranslator>
-#include <QTimer>
 #include <QWindow>
 
 int main(int argc, char *argv[])
@@ -85,12 +84,6 @@ int main(int argc, char *argv[])
         }
     });
     desktop.attach(controller);
-    QTimer rescan;
-    rescan.setSingleShot(true);
-    rescan.setInterval(500);
-    QObject::connect(&app, &QGuiApplication::screenAdded, &rescan, [&] { rescan.start(); });
-    QObject::connect(&app, &QGuiApplication::screenRemoved, &rescan, [&] { rescan.start(); });
-    QObject::connect(&rescan, &QTimer::timeout, controller, &BrightlessController::initialize);
     window->setVisible(!autostartLaunch || !controller->autostartAsTrayIcon()
                        || controller->hideTrayIcon() || !desktop.trayAvailable());
     return app.exec();

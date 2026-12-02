@@ -17,6 +17,7 @@ QtObject {
     property bool plasma_global_shortcuts: false
     property bool hide_on_tray_click: true
     property bool close_to_tray: true
+    property bool auto_ddc_reconnect: true
     property bool use_12_hour_time: false
     property var timings: []
     property int battery_percent: -1

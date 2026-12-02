@@ -62,6 +62,13 @@ Item {
                 category.currentIndex = index
                 tryCompare(loader, "status", Loader.Ready)
                 verify(loader.item !== previous)
+                if (index === 1) {
+                    const reconnect = findChild(loader.item, "autoDdcReconnectSwitch")
+                    verify(!!reconnect, "DDC reconnect switch exists")
+                    tryCompare(reconnect, "checked", true)
+                    mouseClick(reconnect)
+                    tryCompare(backend, "auto_ddc_reconnect", false)
+                }
                 if (index === 3) {
                     const format = findChild(loader.item, "timeFormatSelector")
                     verify(!!format, "Object exists")

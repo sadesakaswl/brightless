@@ -294,6 +294,22 @@ ApplicationWindow {
                     onMoved: controller.set_ddc_delay(Math.round(value))
                 }
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label {
+                        id: reconnectLabel
+                        text: qsTr("Automatically reconnect DDC monitors")
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Switch {
+                        objectName: "autoDdcReconnectSwitch"
+                        Accessible.name: reconnectLabel.text
+                        checked: controller.auto_ddc_reconnect
+                        onToggled: controller.auto_ddc_reconnect = checked
+                    }
+                }
+
                 Label {
                     text: qsTr("Dynamic Contrast")
                     font.bold: true

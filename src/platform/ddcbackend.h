@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -10,7 +11,9 @@
 
 namespace brightless::ddc {
 
-// Implemented by exactly one platform source selected in CMake. All calls are serialized.
+// Implemented by exactly one platform source selected in CMake.
+// This snapshot only reads OS device state. DDC operations below run on the worker.
+QStringList availableDevices();
 struct Device {
     QString id;
     QString name;

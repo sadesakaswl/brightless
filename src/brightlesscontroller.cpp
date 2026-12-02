@@ -166,10 +166,14 @@ BrightlessController::BrightlessController(QObject *parent)
 {
     ddcTimer_.setSingleShot(true);
     connect(&ddcTimer_, &QTimer::timeout, this, &BrightlessController::flushDdcWrites);
+    connect(&reconnectTimer_, &QTimer::timeout, this, &BrightlessController::checkDdcAvailability);
+    // shortcut: sample OS device state every 2s; use device notifications if brief changes must be detected.
+    reconnectTimer_.setInterval(2000);
     settingsTimer_.setSingleShot(true);
     settingsTimer_.setInterval(250);
     connect(&settingsTimer_, &QTimer::timeout, this, &BrightlessController::saveSettings);
     loadSettings();
+    if (autoDdcReconnect_) reconnectTimer_.start();
     connect(&timingTimer_, &QTimer::timeout, this, [this] {
         runTimings(QDateTime::currentDateTime());
     });
@@ -619,10 +623,47 @@ void BrightlessController::applyTiming(const Timing &timing)
 
 void BrightlessController::initialize()
 {
+    retryDdcReconnect_ = false;
+    if (autoDdcReconnect_) availableDdcDevices_ = brightless::ddc::availableDevices();
+    scanMonitors(false);
+}
+
+void BrightlessController::setAutoDdcReconnect(bool enabled)
+{
+    if (autoDdcReconnect_ == enabled) return;
+    autoDdcReconnect_ = enabled;
+    if (enabled) {
+        reconnectTimer_.start();
+    } else {
+        reconnectTimer_.stop();
+        retryDdcReconnect_ = false;
+    }
+    saveSettings();
+    emit autoDdcReconnectChanged();
+}
+
+void BrightlessController::checkDdcAvailability()
+{
+    if (loading_) return;
+    const auto previous = std::exchange(availableDdcDevices_, brightless::ddc::availableDevices());
+    const bool retry = std::exchange(retryDdcReconnect_, false);
+    const bool appeared = std::ranges::any_of(availableDdcDevices_, [&previous](const auto &device) {
+        return !previous.contains(device);
+    });
+    if (appeared) {
+        scanMonitors(true);
+    } else if (retry && !availableDdcDevices_.isEmpty() && availableDdcDevices_ == previous) {
+        scanMonitors(false);
+    }
+}
+
+void BrightlessController::scanMonitors(bool retryIfIncomplete)
+{
     if (loading_) {
         rescanRequested_ = true;
         return;
     }
+    const auto previousCount = monitorCount();
     flushDdcWrites();
     loading_ = true;
     emit loadingChanged();
@@ -631,7 +672,8 @@ void BrightlessController::initialize()
     ddcMonitors_.clear();
     emit monitorNamesChanged();
     emit monitorCountChanged();
-    ddcWorker_->scan([this, perMonitor = vcpPerMonitor_, globalCodes = vcpCodes_,
+    ddcWorker_->scan([this, previousCount, retryIfIncomplete,
+                      perMonitor = vcpPerMonitor_, globalCodes = vcpCodes_,
                       monitorCodes = monitorVcpCodes_] {
         struct Result {
             std::vector<std::unique_ptr<Monitor>> monitors;
@@ -686,7 +728,7 @@ void BrightlessController::initialize()
         if (result->error.isEmpty() && result->monitors.empty()) {
             result->error = tr("No DDC monitors found");
         }
-        QMetaObject::invokeMethod(this, [this, result] {
+        QMetaObject::invokeMethod(this, [this, result, previousCount, retryIfIncomplete] {
             monitors_ = std::move(result->monitors);
             ddcMonitors_ = std::move(result->devices);
             startupError_ = result->error;
@@ -702,6 +744,8 @@ void BrightlessController::initialize()
             emit monitorCountChanged();
             bumpRevision();
             loading_ = false;
+            retryDdcReconnect_ = retryIfIncomplete && autoDdcReconnect_
+                && (monitorCount() < std::max(1, previousCount) || monitorCount() < ddcMonitors_.size());
             emit loadingChanged();
             if (std::exchange(rescanRequested_, false)) {
                 initialize();

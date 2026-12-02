@@ -60,6 +60,26 @@ BOOL CALLBACK collectMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM context)
 }
 }
 
+QStringList availableDevices()
+{
+    QStringList devices;
+    DISPLAY_DEVICEW adapter{};
+    adapter.cb = sizeof(adapter);
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &adapter, 0); ++i) {
+        if (!(adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)
+            || (adapter.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER)) continue;
+        DISPLAY_DEVICEW monitor{};
+        monitor.cb = sizeof(monitor);
+        for (DWORD j = 0; EnumDisplayDevicesW(adapter.DeviceName, j, &monitor, EDD_GET_DEVICE_INTERFACE_NAME); ++j) {
+            if (!(monitor.StateFlags & DISPLAY_DEVICE_ACTIVE)) continue;
+            devices.append(QString::fromWCharArray(monitor.DeviceID[0] ? monitor.DeviceID : monitor.DeviceName));
+        }
+    }
+    devices.removeDuplicates();
+    devices.sort();
+    return devices;
+}
+
 std::vector<Device> enumerate(QString &error)
 {
     Enumeration result;
@@ -92,7 +112,10 @@ WriteResult write(const Device &device, const Writes &values)
         if (SetVCPFeature(device.native.get(), code, value)) continue;
         const auto status = GetLastError();
         result.disconnected = status == ERROR_INVALID_HANDLE
+            || status == ERROR_DEVICE_NOT_CONNECTED
+            || status == ERROR_GRAPHICS_INVALID_PHYSICAL_MONITOR_HANDLE
             || status == ERROR_GRAPHICS_MONITOR_NO_LONGER_EXISTS
+            || status == ERROR_GRAPHICS_DISPLAY_DEVICE_NOT_ATTACHED_TO_DESKTOP
             || status == ERROR_GRAPHICS_I2C_DEVICE_DOES_NOT_EXIST;
         if (result.disconnected || result.error.isEmpty()) {
             result.error = QStringLiteral("VCP 0x%1: %2").arg(code, 2, 16, QLatin1Char('0'))

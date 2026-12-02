@@ -1,6 +1,9 @@
 #include "platform/ddcbackend.h"
 
 #include <QByteArray>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <cerrno>
 #include <ddcutil_c_api.h>
 #include <ddcutil_status_codes.h>
@@ -32,6 +35,38 @@ bool connectionLost(DDCA_Status status)
         return false;
     }
 }
+QByteArray readConnectorState(const QDir &connector, const QString &attribute)
+{
+    QFile file(connector.filePath(attribute));
+    return file.open(QIODevice::ReadOnly) ? file.readLine().trimmed() : QByteArray();
+}
+}
+
+QStringList availableDevices()
+{
+    constexpr auto access = QDir::System | QDir::Readable | QDir::Writable;
+    const auto buses = QDir(QStringLiteral("/dev")).entryList({QStringLiteral("i2c-*")}, access);
+    auto devices = QDir(QStringLiteral("/dev/usb")).entryList({QStringLiteral("hiddev*")}, access);
+    if (buses.isEmpty()) return devices;
+
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    const auto connectors = drm.entryList({QStringLiteral("card*-*")}, QDir::Dirs);
+    if (connectors.isEmpty()) return devices + buses;
+
+    for (const auto &name : connectors) {
+        const QDir connector(drm.filePath(name));
+        if (readConnectorState(connector, QStringLiteral("status")) != "connected"
+            || readConnectorState(connector, QStringLiteral("enabled")) != "enabled") continue;
+        const QFileInfo link(connector.filePath(QStringLiteral("ddc")));
+        const auto bus = QFileInfo(link.symLinkTarget()).fileName();
+        if (buses.contains(bus)) {
+            devices.append(name + u':' + bus);
+        } else if (bus.isEmpty()) {
+            // Some drivers don't expose a connector-to-I2C mapping.
+            for (const auto &candidate : buses) devices.append(name + u':' + candidate);
+        }
+    }
+    return devices;
 }
 
 std::vector<Device> enumerate(QString &error)

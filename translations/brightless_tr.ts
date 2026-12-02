@@ -284,6 +284,10 @@
         <translation>DDC</translation>
     </message>
     <message>
+        <source>Automatically reconnect DDC monitors</source>
+        <translation>DDC monitörlerine otomatik olarak yeniden bağlan</translation>
+    </message>
+    <message>
         <source>Delay to send DDC signal</source>
         <translation>DDC sinyali gönderme gecikmesi</translation>
     </message>

@@ -13,6 +13,7 @@
 #include "platform/ddcbackend.h"
 #include "platform/battery.h"
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QThread>
 #include <iostream>
 #include <array>
@@ -48,6 +49,8 @@ std::array<std::map<int, int>, 2> reads, writes;
 // Optional maximum/current responses; a negative current simulates an unsupported VCP.
 std::array<std::map<int, std::pair<int, int>>, 2> responses;
 std::array<bool, 2> connectedMonitors{true, true};
+QStringList osAvailableDevices;
+int availabilityChecks = 0;
 bool reverseMonitors = false;
 bool failReads = false;
 bool failWrites = false;
@@ -77,6 +80,12 @@ void initialize(BrightlessController &controller)
 }
 
 namespace brightless::ddc {
+QStringList availableDevices()
+{
+    ++availabilityChecks;
+    return osAvailableDevices;
+}
+
 std::vector<Device> enumerate(QString &)
 {
     QThread::msleep(scanDelay);
@@ -799,9 +808,63 @@ int testMonitorDiscovery()
 
     connectedMonitors[1] = true;
     responses[1][0x10] = {200, 130};
+    osAvailableDevices = {QStringLiteral("monitor-1")};
     initialize(controller);
-    return check(controller.monitorCount() == 1 && controller.startupError().isEmpty()
-                 && controller.brightness(0) == 65, "reconnecting did not restore hardware readback") ? 0 : 1;
+    if (!check(controller.monitorCount() == 1 && controller.startupError().isEmpty()
+               && controller.brightness(0) == 65, "reconnecting did not restore hardware readback")) return 1;
+
+    const auto waitFor = [](auto condition) {
+        QElapsedTimer timeout;
+        timeout.start();
+        while (!condition() && timeout.elapsed() < 7000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(1);
+        }
+        return condition();
+    };
+    const auto waitForAvailabilityCheck = [&] {
+        const auto previous = availabilityChecks;
+        return waitFor([&] { return availabilityChecks > previous; });
+    };
+    int completedScans = 0;
+    QEventLoop reconnectLoop;
+    QObject::connect(&controller, &BrightlessController::loadingChanged, &reconnectLoop, [&] {
+        if (controller.loading()) return;
+        ++completedScans;
+        if (completedScans == 1) failReads = false;
+    });
+
+    osAvailableDevices.clear();
+    if (!check(waitForAvailabilityCheck() && !controller.loading() && completedScans == 0,
+               "an unavailable device must not start a DDC scan")) return 1;
+    failReads = true;
+    responses[1][0x10] = {200, 150};
+    osAvailableDevices = {QStringLiteral("monitor-1")};
+    if (!check(waitFor([&] { return completedScans == 2; })
+               && controller.monitor_available(0) && controller.brightness(0) == 75,
+                "automatic reconnect did not retry an incomplete scan and read fresh hardware values")) return 1;
+    if (!check(waitForAvailabilityCheck() && !controller.loading() && completedScans == 2,
+               "unchanged device state must not start another DDC scan")) return 1;
+
+    failReads = true;
+    osAvailableDevices.append(QStringLiteral("monitor-0"));
+    if (!check(waitFor([&] { return completedScans == 3; }),
+               "newly available device did not trigger a scan")) return 1;
+    osAvailableDevices.clear();
+    if (!check(waitForAvailabilityCheck() && !controller.loading() && completedScans == 3,
+               "retry must not scan when devices are no longer available")) return 1;
+
+    controller.setAutoDdcReconnect(false);
+    osAvailableDevices = {QStringLiteral("monitor-1")};
+    QTimer::singleShot(2200, &reconnectLoop, &QEventLoop::quit);
+    reconnectLoop.exec();
+    BrightlessController restored;
+    if (!check(!controller.loading() && completedScans == 3 && !restored.autoDdcReconnect(),
+               "disabling automatic reconnect must stop automatic scans and persist")) return 1;
+    failReads = false;
+    initialize(controller);
+    return check(completedScans == 4 && controller.monitor_available(0),
+                 "disabling automatic reconnect must preserve manual refresh") ? 0 : 1;
 }
 
 int runTests(int argc, char *argv[])

@@ -10,6 +10,7 @@ ControlCard {
     required property var controller
     required property int monitorIndex
     readonly property int revision: root.controller.revision
+    enabled: root.refreshed(root.controller.monitor_available(root.monitorIndex))
     readonly property bool compact: width < 480
     readonly property bool supportsContrast: root.refreshed(root.controller.supports_contrast(root.monitorIndex))
     readonly property bool dynamicContrast: root.refreshed(root.controller.monitor_dynamic_contrast_enabled(root.monitorIndex))

@@ -39,9 +39,15 @@ std::uint16_t vcpFromPercent(int percent, std::uint16_t maximum)
 
 } // namespace
 
+struct DdcTarget
+{
+    brightless::ddc::Device device;
+    bool disconnected = false; // Accessed only by the serial DDC worker.
+};
+
 struct BrightlessController::Monitor
 {
-    std::shared_ptr<brightless::ddc::Device> device;
+    std::shared_ptr<DdcTarget> target;
     QString name;
     QString id;
     int brightness = 50;
@@ -64,7 +70,7 @@ struct BrightlessController::Monitor
 struct BrightlessController::DdcWorker
 {
     using Values = std::map<std::uint8_t, std::uint16_t>;
-    using Writes = std::map<std::shared_ptr<brightless::ddc::Device>, Values>;
+    using Writes = std::map<std::shared_ptr<DdcTarget>, Values>;
 
     explicit DdcWorker(BrightlessController *owner) : owner_(owner)
     {
@@ -123,13 +129,26 @@ private:
                 writes.swap(pending_);
             }
 
-            for (const auto &[device, values] : writes) {
-                const auto error = brightless::ddc::write(*device, values);
-                if (!error.isEmpty()) {
-                    QMetaObject::invokeMethod(owner_, [owner = owner_, name = device->name, error] {
-                        owner->setOperationError(tr("%1: %2").arg(name, error));
-                    });
-                }
+            for (const auto &[target, values] : writes) {
+                if (target->disconnected) continue;
+                const auto result = brightless::ddc::write(target->device, values);
+                target->disconnected = result.disconnected;
+                if (result.error.isEmpty()) continue;
+                QMetaObject::invokeMethod(owner_, [owner = owner_, target, result] {
+                    const auto error = tr("%1: %2").arg(target->device.name, result.error);
+                    if (!result.disconnected) {
+                        owner->setOperationError(error);
+                        return;
+                    }
+                    for (auto &monitor : owner->monitors_) {
+                        if (monitor->target != target) continue;
+                        monitor->target.reset();
+                        monitor->pendingWrites.clear();
+                        owner->setOperationError(error, monitor->id);
+                        owner->bumpRevision();
+                        break;
+                    }
+                });
             }
         }
     }
@@ -168,8 +187,9 @@ BrightlessController::~BrightlessController()
     ddcWorker_->wait();
 }
 
-void BrightlessController::setOperationError(const QString &error)
+void BrightlessController::setOperationError(const QString &error, const QString &disconnectedMonitorId)
 {
+    disconnectedMonitorId_ = disconnectedMonitorId;
     if (operationError_ != error) {
         operationError_ = error;
         emit operationErrorChanged();
@@ -362,13 +382,11 @@ void BrightlessController::saveWindowSize(const QSize &size)
 
 int BrightlessController::adjustAllBrightness(int direction)
 {
-    if (monitors_.empty()) {
-        return -1;
-    }
-
     int total = 0;
+    int count = 0;
     for (int index = 0; index < monitorCount(); ++index) {
         auto *monitor = monitorAt(index);
+        if (!monitor->target) continue;
         const auto value = brightless::stepPercent(monitor->brightness, scrollStep_, direction);
         if (value != monitor->brightness) {
             if (monitor->dynamicContrastEnabled) {
@@ -378,8 +396,9 @@ int BrightlessController::adjustAllBrightness(int direction)
             }
         }
         total += monitor->brightness;
+        ++count;
     }
-    return total / monitorCount();
+    return count > 0 ? total / count : -1;
 }
 
 void BrightlessController::adjustAllContrast(int direction)
@@ -402,7 +421,7 @@ int BrightlessController::adjustAllVolume(int direction)
     int count = 0;
     for (int index = 0; index < monitorCount(); ++index) {
         auto *monitor = monitorAt(index);
-        if (!monitor->supportsVolume) {
+        if (!monitor->target || !monitor->supportsVolume) {
             continue;
         }
         const auto value = brightless::stepPercent(monitor->volume, scrollStep_, direction);
@@ -641,7 +660,7 @@ void BrightlessController::initialize()
             auto monitor = std::make_unique<Monitor>();
             monitor->name = device.name;
             monitor->id = device.id;
-            monitor->device = std::make_shared<brightless::ddc::Device>(std::move(device));
+            monitor->target = std::make_shared<DdcTarget>(std::move(device));
             monitor->maximumBrightness = values[0]->maximum;
             monitor->brightness = percentFromVcp(*values[0]);
             if (const auto value = values[1]) {
@@ -671,6 +690,12 @@ void BrightlessController::initialize()
             monitors_ = std::move(result->monitors);
             ddcMonitors_ = std::move(result->devices);
             startupError_ = result->error;
+            if (!disconnectedMonitorId_.isEmpty()
+                && std::ranges::any_of(monitors_, [this](const auto &monitor) {
+                    return monitor->id == disconnectedMonitorId_;
+                })) {
+                setOperationError({});
+            }
             refreshDynamicContrastState();
             emit startupErrorChanged();
             emit monitorNamesChanged();
@@ -685,6 +710,12 @@ void BrightlessController::initialize()
     });
 }
 
+bool BrightlessController::monitor_available(int index) const
+{
+    const auto *monitor = monitorAt(index);
+    return monitor && monitor->target;
+}
+
 int BrightlessController::brightness(int index) const
 {
     const auto *monitor = monitorAt(index);
@@ -694,7 +725,7 @@ int BrightlessController::brightness(int index) const
 void BrightlessController::set_brightness(int index, int value)
 {
     auto *monitor = monitorAt(index);
-    if (!monitor) {
+    if (!monitor || !monitor->target) {
         return;
     }
 
@@ -715,7 +746,7 @@ int BrightlessController::contrast(int index) const
 void BrightlessController::set_contrast(int index, int value)
 {
     auto *monitor = monitorAt(index);
-    if (!monitor) {
+    if (!monitor || !monitor->target) {
         return;
     }
 
@@ -736,7 +767,7 @@ int BrightlessController::volume(int index) const
 void BrightlessController::set_volume(int index, int value)
 {
     auto *monitor = monitorAt(index);
-    if (!monitor) {
+    if (!monitor || !monitor->target) {
         return;
     }
 
@@ -757,7 +788,7 @@ int BrightlessController::input_source_code(int index) const
 void BrightlessController::set_input_source(int index, int code)
 {
     auto *monitor = monitorAt(index);
-    if (!monitor) {
+    if (!monitor || !monitor->target) {
         return;
     }
 
@@ -775,7 +806,7 @@ int BrightlessController::power_mode_code(int index) const
 void BrightlessController::set_power_mode(int index, int code)
 {
     auto *monitor = monitorAt(index);
-    if (!monitor) {
+    if (!monitor || !monitor->target) {
         return;
     }
 
@@ -999,7 +1030,7 @@ void BrightlessController::set_monitor_ratio(int index, float value)
 void BrightlessController::set_dynamic_contrast_brightness(int index, int value)
 {
     auto *monitor = monitorAt(index);
-    if (!monitor) {
+    if (!monitor || !monitor->target) {
         return;
     }
 
@@ -1046,7 +1077,7 @@ void BrightlessController::flushDdcWrites()
     DdcWorker::Writes writes;
     for (const auto &monitor : monitors_) {
         if (!monitor->pendingWrites.empty()) {
-            writes.emplace(monitor->device, std::exchange(monitor->pendingWrites, {}));
+            writes.emplace(monitor->target, std::exchange(monitor->pendingWrites, {}));
         }
     }
     ddcWorker_->submit(std::move(writes));

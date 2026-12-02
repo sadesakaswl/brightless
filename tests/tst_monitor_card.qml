@@ -34,6 +34,12 @@ Item {
             verify(!!brightness && !!contrast && !!volume && !!toggle, "Object exists")
             const slider = findChild(brightness, "slider")
             verify(!!slider, "Object exists")
+            backend.monitorAvailable = false
+            backend.revision++
+            tryCompare(slider, "enabled", false)
+            backend.monitorAvailable = true
+            backend.revision++
+            tryCompare(slider, "enabled", true)
             mouseWheel(slider, slider.width / 2, slider.height / 2, 0, 120)
             tryCompare(backend, "brightnessValue", 52)
             tryCompare(backend, "lastWrite", "brightness")

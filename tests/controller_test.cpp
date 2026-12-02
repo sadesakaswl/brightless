@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSemaphore>
 #include <QTemporaryDir>
 
 #include "platform/ddcbackend.h"
@@ -18,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <utility>
 
 #include "desktopintegration.h"
 #include <QApplication>
@@ -49,6 +51,8 @@ std::array<bool, 2> connectedMonitors{true, true};
 bool reverseMonitors = false;
 bool failReads = false;
 bool failWrites = false;
+bool disconnectOnWrite = false;
+QSemaphore writeStarted, finishWrite;
 int scanDelay = 0;
 
 void waitForDiscovery(BrightlessController &controller)
@@ -101,11 +105,17 @@ Values read(const Device &device, const Codes &codes)
     return values;
 }
 
-QString write(const Device &device, const Writes &values)
+WriteResult write(const Device &device, const Writes &values)
 {
-    if (failWrites) return QStringLiteral("Simulated write failure");
+    const auto index = *static_cast<int *>(device.native.get());
+    if (failWrites) return {QStringLiteral("Simulated write failure")};
+    if (index == 0 && std::exchange(disconnectOnWrite, false)) {
+        writeStarted.release();
+        finishWrite.acquire();
+        return {QStringLiteral("Simulated disconnect"), true};
+    }
     for (const auto &[code, value] : values) {
-        writes[*static_cast<int *>(device.native.get())][code] = value;
+        writes[index][code] = value;
     }
     return {};
 }
@@ -730,6 +740,34 @@ int testMonitorDiscovery()
     BrightlessController controller;
     initialize(controller);
     if (!check(controller.monitorCount() == 2, "expected two monitors before disconnect")) return 1;
+
+    controller.set_ddc_delay(0);
+    disconnectOnWrite = true;
+    controller.set_brightness(0, 60);
+    const bool started = writeStarted.tryAcquire(1, 5000);
+    controller.set_brightness(0, 70);
+    controller.set_brightness(1, 80);
+    finishWrite.release();
+    if (!check(started, "DDC write did not start")) return 1;
+    QElapsedTimer timer;
+    timer.start();
+    while (controller.monitor_available(0) && timer.elapsed() < 5000) {
+        QCoreApplication::processEvents();
+        QThread::msleep(1);
+    }
+    if (!check(!controller.monitor_available(0) && controller.monitor_available(1)
+               && controller.operationError().contains(QStringLiteral("Simulated disconnect")),
+               "only the failed monitor should be marked unavailable")) return 1;
+    controller.set_brightness(0, 90);
+    if (!check(controller.brightness(0) == 70 && controller.adjustAllBrightness(1) == 82,
+               "disconnected monitor still accepts adjustments")) return 1;
+    initialize(controller);
+    if (!check(writes[0].empty() && writes[1] == std::map<int, int>{{0x10, 82}},
+               "queued writes were replayed on the disconnected monitor")) return 1;
+    if (!check(controller.monitor_available(0) && controller.brightness(0) == 50
+               && controller.operationError().isEmpty(),
+               "manual refresh did not restore fresh values and clear the disconnect error")) return 1;
+    writes = {};
 
     controller.set_ddc_delay(1500);
     controller.set_brightness(1, 73);

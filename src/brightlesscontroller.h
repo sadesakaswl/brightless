@@ -51,7 +51,7 @@ public:
     QString startupError() const;
     QString operationError() const { return operationError_; }
     bool loading() const { return loading_; }
-    void setOperationError(const QString &error);
+    void setOperationError(const QString &error, const QString &disconnectedMonitorId = {});
     void flushSettings();
     QStringList monitorNames() const;
     QVariantList ddcMonitors() const;
@@ -96,6 +96,7 @@ public:
     Q_INVOKABLE void remove_timing(int index);
 
     Q_INVOKABLE void initialize();
+    Q_INVOKABLE bool monitor_available(int index) const;
     Q_INVOKABLE int brightness(int index) const;
     Q_INVOKABLE void set_brightness(int index, int value);
     Q_INVOKABLE int contrast(int index) const;
@@ -183,6 +184,7 @@ private:
 
     QString startupError_;
     QString operationError_;
+    QString disconnectedMonitorId_;
     bool loading_ = false;
     bool rescanRequested_ = false;
     QTimer settingsTimer_;

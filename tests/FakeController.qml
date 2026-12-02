@@ -21,6 +21,7 @@ QtObject {
     property var timings: []
     property int battery_percent: -1
     property bool hasContrast: true
+    property bool monitorAvailable: true
     property bool hasVolume: true
     property bool hasInput: true
     property bool hasPower: true
@@ -42,6 +43,7 @@ QtObject {
     property var vcpCodes: ({})
 
     function initialize() { scans++ }
+    function monitor_available(index) { return monitorAvailable }
     function supports_contrast(index) { return hasContrast }
     function supports_volume(index) { return hasVolume }
     function supports_input_source(index) { return hasInput }

@@ -1,7 +1,9 @@
 #include "platform/ddcbackend.h"
 
 #include <QByteArray>
+#include <cerrno>
 #include <ddcutil_c_api.h>
+#include <ddcutil_status_codes.h>
 
 namespace brightless::ddc {
 namespace {
@@ -9,6 +11,26 @@ QString errorText(DDCA_Status status)
 {
     const auto *text = ddca_rc_desc(status);
     return text ? QString::fromLocal8Bit(text) : QString::number(status);
+}
+bool connectionLost(DDCA_Status status)
+{
+    switch (status) {
+#ifdef DDCRC_DISCONNECTED
+    case DDCRC_DISCONNECTED:
+#endif
+#ifdef DDCRC_DPMS_ASLEEP
+    case DDCRC_DPMS_ASLEEP:
+#endif
+    case DDCRC_INVALID_DISPLAY:
+    case -ENOENT:
+    case -ENODEV:
+    case -ENXIO:
+    case -EACCES:
+    case -EPERM:
+        return true;
+    default:
+        return false;
+    }
 }
 }
 
@@ -64,7 +86,12 @@ Values read(const Device &device, const Codes &codes)
     }
     for (std::size_t i = 0; i < codes.size(); ++i) {
         DDCA_Non_Table_Vcp_Value value{};
-        if (ddca_get_non_table_vcp_value(handle, codes[i], &value) == 0) {
+        const auto status = ddca_get_non_table_vcp_value(handle, codes[i], &value);
+        if (connectionLost(status)) {
+            values = {};
+            break;
+        }
+        if (status == 0) {
             values[i] = Value{
                 static_cast<std::uint16_t>((value.sh << 8) | value.sl),
                 static_cast<std::uint16_t>((value.mh << 8) | value.ml)};
@@ -75,23 +102,26 @@ Values read(const Device &device, const Codes &codes)
     return values;
 }
 
-QString write(const Device &device, const Writes &values)
+WriteResult write(const Device &device, const Writes &values)
 {
     DDCA_Display_Handle handle = nullptr;
     auto status = ddca_open_display2(device.native.get(), false, &handle);
     if (status != 0) {
-        return errorText(status);
+        return {errorText(status), connectionLost(status)};
     }
-    QString error;
+    WriteResult result;
     for (const auto &[code, value] : values) {
         status = ddca_set_non_table_vcp_value(handle, code, value >> 8, value & 0xff);
-        if (status != 0 && error.isEmpty()) {
-            error = QStringLiteral("VCP 0x%1: %2").arg(code, 2, 16, QLatin1Char('0'))
-                        .arg(errorText(status));
+        if (status == 0) continue;
+        result.disconnected = connectionLost(status);
+        if (result.disconnected || result.error.isEmpty()) {
+            result.error = QStringLiteral("VCP 0x%1: %2").arg(code, 2, 16, QLatin1Char('0'))
+                               .arg(errorText(status));
         }
+        if (result.disconnected) break;
     }
     ddca_close_display(handle);
-    return error;
+    return result;
 }
 
 } // namespace brightless::ddc

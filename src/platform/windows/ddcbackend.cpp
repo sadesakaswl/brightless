@@ -85,17 +85,22 @@ Values read(const Device &device, const Codes &codes)
     return values;
 }
 
-QString write(const Device &device, const Writes &values)
+WriteResult write(const Device &device, const Writes &values)
 {
-    QString error;
+    WriteResult result;
     for (const auto &[code, value] : values) {
-        if (!SetVCPFeature(device.native.get(), code, value) && error.isEmpty()) {
-            const auto status = GetLastError();
-            error = QStringLiteral("VCP 0x%1: %2").arg(code, 2, 16, QLatin1Char('0'))
-                        .arg(windowsError(status));
+        if (SetVCPFeature(device.native.get(), code, value)) continue;
+        const auto status = GetLastError();
+        result.disconnected = status == ERROR_INVALID_HANDLE
+            || status == ERROR_GRAPHICS_MONITOR_NO_LONGER_EXISTS
+            || status == ERROR_GRAPHICS_I2C_DEVICE_DOES_NOT_EXIST;
+        if (result.disconnected || result.error.isEmpty()) {
+            result.error = QStringLiteral("VCP 0x%1: %2").arg(code, 2, 16, QLatin1Char('0'))
+                               .arg(windowsError(status));
         }
+        if (result.disconnected) break;
     }
-    return error;
+    return result;
 }
 
 } // namespace brightless::ddc

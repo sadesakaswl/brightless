@@ -39,6 +39,11 @@ BOOL registerHotKeyForTest(HWND window, int id, UINT modifiers, UINT key)
     }
     return RegisterHotKey(window, id, modifiers, key);
 }
+#elif defined(Q_OS_MACOS)
+#include <QIcon>
+#include <QMenu>
+#include <QPixmap>
+#include <QTimer>
 #else
 #include "global_shortcuts_service.h"
 #endif
@@ -474,6 +479,7 @@ void testBatteryTimings()
     while (!controller.timings().isEmpty()) controller.remove_timing(0);
 }
 
+#ifndef Q_OS_MACOS
 int runShortcutTests(int argc, char *argv[])
 {
     QTemporaryDir config;
@@ -740,6 +746,50 @@ int runShortcutTests(int argc, char *argv[])
     return 0;
 }
 
+#endif
+
+#ifdef Q_OS_MACOS
+int runMenuBarTest(int argc, char *argv[])
+{
+    QTemporaryDir config;
+    if (!config.isValid()) return 1;
+    qputenv("BRIGHTLESS_TEST_CONFIG", config.path().toUtf8());
+    QApplication app(argc, argv);
+    QPixmap icon(16, 16);
+    icon.fill(Qt::black);
+    app.setWindowIcon(QIcon(icon));
+    BrightlessController controller;
+    DesktopIntegration desktop;
+    controller.setCloseToTray(true);
+    desktop.attach(&controller);
+    if (!desktop.trayAvailable() || app.quitOnLastWindowClosed() || desktop.shortcutsEnabled()
+        || !desktop.shortcutActions().isEmpty() || desktop.setShortcut("volume", "Alt+V")) return 2;
+
+    controller.setCloseToTray(false);
+    if (!app.quitOnLastWindowClosed()) return 3;
+    controller.setCloseToTray(true);
+    controller.setHideTrayIcon(true);
+    if (!app.quitOnLastWindowClosed()) return 4;
+    controller.setHideTrayIcon(false);
+    if (app.quitOnLastWindowClosed()) return 5;
+
+    QMenu *menu = nullptr;
+    for (auto *widget : app.topLevelWidgets()) {
+        if (auto *candidate = qobject_cast<QMenu *>(widget)) menu = candidate;
+    }
+    if (!menu || menu->actions().size() != 3 || menu->actions().first()->text() != "Show Brightless"
+        || menu->actions().last()->text() != "Quit") return 6;
+    bool activated = false;
+    QObject::connect(&desktop, &DesktopIntegration::activateRequested, &app, [&] { activated = true; });
+    menu->actions().first()->trigger();
+    if (!activated) return 7;
+    auto *quit = menu->actions().last();
+    QTimer::singleShot(0, quit, &QAction::trigger);
+    QTimer::singleShot(1000, &app, [&] { app.exit(8); });
+    return app.exec();
+}
+#endif
+
 int testMonitorDiscovery()
 {
     const auto check = [](bool condition, const char *message) {
@@ -993,6 +1043,11 @@ int runTests(int argc, char *argv[])
     }
 
     controller.setAutostart(true);
+#ifdef Q_OS_MACOS
+    if (controller.autostart() || QFileInfo::exists(path) || controller.operationError().isEmpty()) {
+        return 7;
+    }
+#else
     QFile file(path);
     if (!controller.autostart() || !file.open(QIODevice::ReadOnly)) {
         return 7;
@@ -1013,6 +1068,7 @@ int runTests(int argc, char *argv[])
     file.close();
     updatedFile.close(); // Windows cannot remove files while these readers are open.
     controller.setAutostart(false);
+#endif
 
     if (controller.vcp_per_monitor()) {
         return 27;
@@ -1243,8 +1299,16 @@ int runTests(int argc, char *argv[])
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_MACOS
+    if (argc == 2 && std::strcmp(argv[1], "--menu-bar") == 0) {
+        const auto result = runMenuBarTest(argc, argv);
+        if (result) std::cerr << "Menu bar check failed: " << result << '\n';
+        return result;
+    }
+#else
     if (argc == 2 && std::strcmp(argv[1], "--shortcuts") == 0)
         return runShortcutTests(argc, argv);
+#endif
     const auto result = runTests(argc, argv);
     if (result) std::cerr << "Controller check failed: " << result << '\n';
     return result;

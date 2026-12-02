@@ -17,7 +17,7 @@
 BOOL registerHotKeyForTest(HWND, int, UINT, UINT);
 #define RegisterHotKey registerHotKeyForTest
 #endif
-#else
+#elif defined(Q_OS_LINUX)
 #include <KGlobalAccel>
 #include <KStatusNotifierItem>
 #include <QDBusConnection>
@@ -35,8 +35,14 @@ struct DesktopIntegration::Impl
     std::unique_ptr<QMenu> menu;
     QString shortcutError;
     bool updatingShortcuts = false;
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     std::unique_ptr<QSystemTrayIcon> tray;
+#else
+    std::unique_ptr<KStatusNotifierItem> tray;
+    QDBusInterface osd{QStringLiteral("org.kde.plasmashell"), QStringLiteral("/org/kde/osdService"),
+                       QStringLiteral("org.kde.osdService"), QDBusConnection::sessionBus()};
+#endif
+#ifdef Q_OS_WIN
     std::vector<bool> registered;
     bool nativeEventFilter(const QByteArray &, void *message, qintptr *result) override
     {
@@ -98,12 +104,9 @@ struct DesktopIntegration::Impl
         return vk && !(modifiers & (Qt::KeypadModifier | Qt::GroupSwitchModifier))
             && RegisterHotKey(nullptr, id, nativeModifiers, vk);
     }
-#else
-    std::unique_ptr<KStatusNotifierItem> tray;
-    QDBusInterface osd{QStringLiteral("org.kde.plasmashell"), QStringLiteral("/org/kde/osdService"),
-                       QStringLiteral("org.kde.osdService"), QDBusConnection::sessionBus()};
 #endif
 
+#ifndef Q_OS_MACOS
     QString settingsKey(const QAction *action) const
     {
         return QStringLiteral("shortcuts/") + action->objectName();
@@ -200,6 +203,7 @@ struct DesktopIntegration::Impl
         owner->setShortcutError(errors.isEmpty() ? QString()
             : DesktopIntegration::tr("Unavailable shortcuts: %1").arg(errors.join(QStringLiteral(", "))));
     }
+#endif
 
     explicit Impl(DesktopIntegration *owner) : owner(owner) {}
     ~Impl()
@@ -213,7 +217,7 @@ struct DesktopIntegration::Impl
     void showOsd(const QString &kind, int percent)
     {
         if (percent < 0) return;
-#ifndef Q_OS_WIN
+#ifdef Q_OS_LINUX
         if (osd.isValid()) {
             osd.asyncCall(kind == QStringLiteral("volume") ? QStringLiteral("volumeChanged")
                                                          : QStringLiteral("brightnessChanged"), percent);
@@ -233,15 +237,17 @@ struct DesktopIntegration::Impl
             menu->addSeparator();
             QObject::connect(menu->addAction(QCoreApplication::translate("Tray", "Quit")),
                 &QAction::triggered, qApp, &QApplication::quit);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
             tray = std::make_unique<QSystemTrayIcon>(QApplication::windowIcon());
             tray->setToolTip(QStringLiteral("Brightless"));
             tray->setContextMenu(menu.get());
+#ifdef Q_OS_WIN
             QObject::connect(tray.get(), &QSystemTrayIcon::activated, owner,
                 [this](QSystemTrayIcon::ActivationReason reason) {
                     if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
                         emit owner->trayActivated();
                 });
+#endif
             tray->show();
 #else
             tray = std::make_unique<KStatusNotifierItem>(QStringLiteral("brightless"));
@@ -280,8 +286,10 @@ bool DesktopIntegration::shortcutsEnabled() const
         std::any_of(impl_->actions.begin(), impl_->actions.end(), [](const auto &action) {
             return !action->shortcuts().isEmpty();
         })).toBool();
-#else
+#elif defined(Q_OS_LINUX)
     return impl_->controller->plasmaGlobalShortcuts();
+#else
+    return false;
 #endif
 }
 
@@ -299,7 +307,7 @@ void DesktopIntegration::setShortcutsEnabled(bool enabled)
     }
     impl_->updateShortcuts();
     emit shortcutsEnabledChanged();
-#else
+#elif defined(Q_OS_LINUX)
     impl_->controller->setPlasmaGlobalShortcuts(enabled);
 #endif
 }
@@ -327,7 +335,7 @@ void DesktopIntegration::setShortcutError(const QString &error)
 }
 bool DesktopIntegration::trayAvailable() const
 {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     return QSystemTrayIcon::isSystemTrayAvailable();
 #else
     return true; // Preserve Plasma's StatusNotifier registration even during shell startup.
@@ -339,6 +347,7 @@ void DesktopIntegration::attach(BrightlessController *controller)
     auto &d = *impl_;
     d.controller = controller;
     connect(controller, &QObject::destroyed, this, [this] { impl_.reset(); });
+#ifndef Q_OS_MACOS
     const auto add = [&](const QString &id, const QString &text, auto callback) {
         auto action = std::make_unique<QAction>(text);
         action->setObjectName(id);
@@ -400,6 +409,7 @@ void DesktopIntegration::attach(BrightlessController *controller)
     d.updateShortcuts();
     emit shortcutActionsChanged();
     emit shortcutsEnabledChanged();
+#endif
     connect(controller, &BrightlessController::visibilitySettingsChanged, this, [&d] { d.updateTray(); });
     connect(controller, &BrightlessController::closeToTrayChanged, this, [&d] { d.updateTray(); });
     d.updateTray();
@@ -413,6 +423,11 @@ QString DesktopIntegration::keySequence(int key, int modifiers) const
 
 bool DesktopIntegration::setShortcut(const QString &actionId, const QString &sequence)
 {
+#ifdef Q_OS_MACOS
+    Q_UNUSED(actionId);
+    Q_UNUSED(sequence);
+    return false;
+#else
     if (!impl_ || !shortcutsEnabled()) return false;
     auto &d = *impl_;
     const auto found = std::find_if(d.actions.begin(), d.actions.end(), [&](const auto &action) {
@@ -474,4 +489,5 @@ bool DesktopIntegration::setShortcut(const QString &actionId, const QString &seq
     setShortcutError({});
     emit shortcutActionsChanged();
     return true;
+#endif
 }

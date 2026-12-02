@@ -3,7 +3,7 @@
 #include <QtGlobal>
 #ifdef BRIGHTLESS_WINDOWS_SDR_BRIGHTNESS
 #include <memory>
-#else
+#elif defined(Q_OS_LINUX)
 #include <KScreen/Config>
 #endif
 #include <QHash>
@@ -48,7 +48,7 @@ private:
 #ifdef BRIGHTLESS_WINDOWS_SDR_BRIGHTNESS
     struct WindowsState;
     std::unique_ptr<WindowsState> windows_;
-#else
+#elif defined(Q_OS_LINUX)
     KScreen::ConfigPtr config_;
 #endif
     QList<int> outputs_;

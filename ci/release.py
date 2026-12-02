@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify this workflow's seven packages and publish its version as a GitHub release."""
+"""Verify this workflow's packages and publish its version as a GitHub release."""
 import hashlib
 import os
 from pathlib import Path
@@ -14,6 +14,7 @@ def prepare_assets(artifacts, output, version):
     names = {
         f"brightless-{version}-win64.zip": f"brightless-v{version}-windows-x64.zip",
         f"brightless-{version}-Linux.zip": f"brightless-v{version}-linux-x64.zip",
+        "brightless-macos-arm64.zip": f"brightless-v{version}-macos-arm64.zip",
     }
     for suffix in ("-1-x86_64.pkg.tar.zst", "-1.fc44.x86_64.rpm", "-x86_64.AppImage", "-x86_64.flatpak"):
         name = f"brightless-{version}{suffix}"

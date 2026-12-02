@@ -22,6 +22,26 @@ if(WIN32)
         ${CMAKE_CURRENT_BINARY_DIR}/brightless.rc
     )
     set(PLATFORM_LIBRARIES dxva2 user32 Magnification dxgi)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    if(CMAKE_OSX_ARCHITECTURES)
+        set(macos_arch "${CMAKE_OSX_ARCHITECTURES}")
+    else()
+        set(macos_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+    if(NOT macos_arch STREQUAL "arm64")
+        message(FATAL_ERROR "Brightless supports only Apple Silicon (arm64) on macOS")
+    endif()
+    find_library(IOKIT_FRAMEWORK IOKit REQUIRED)
+    find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+    find_library(COREGRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
+    set(PLATFORM_SOURCES
+        src/platform/macos/ddcbackend.cpp
+        src/platform/macos/ddcservice.cpp
+        src/platform/macos/autostart.cpp
+        src/platform/macos/battery.cpp
+        src/platform/macos/sdrbrightnesscontroller.cpp
+    )
+    set(PLATFORM_LIBRARIES ${IOKIT_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK} ${COREGRAPHICS_FRAMEWORK})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)
     find_package(KF6Config REQUIRED)
@@ -38,7 +58,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     set(PLATFORM_LIBRARIES Qt6::DBus KF6::ConfigCore KF6::GlobalAccel KF6::StatusNotifierItem KF6::Screen PkgConfig::DDCUTIL)
 else()
-    message(FATAL_ERROR "Brightless currently supports Linux and Windows")
+    message(FATAL_ERROR "Brightless supports Linux, Windows and Apple Silicon macOS")
 endif()
 
 qt_add_executable(brightless
@@ -53,6 +73,14 @@ qt_add_executable(brightless
     ${PLATFORM_SOURCES}
 )
 set_target_properties(brightless PROPERTIES WIN32_EXECUTABLE TRUE)
+if(APPLE)
+    set_target_properties(brightless PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME Brightless
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.brightless.Brightless
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+endif()
 
 set(QML_FILES
     src/qt/qml/Main.qml
@@ -112,8 +140,8 @@ else()
 endif()
 
 include(GNUInstallDirs)
-install(TARGETS brightless RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-if(WIN32)
+install(TARGETS brightless BUNDLE DESTINATION . RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(WIN32 OR APPLE)
     qt_generate_deploy_qml_app_script(TARGET brightless OUTPUT_SCRIPT deploy_script)
     install(SCRIPT ${deploy_script})
 else()
@@ -123,6 +151,9 @@ else()
         RENAME com.brightless.Brightless.png)
 endif()
 install(FILES LICENSE README.md BUILD.md DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/brightless)
+if(APPLE)
+    install(FILES src/platform/macos/LICENSE.m1ddc DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/brightless)
+endif()
 set(CPACK_PACKAGE_VENDOR "Brightless")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_GENERATOR "ZIP")
@@ -134,18 +165,22 @@ if(BUILD_TESTING)
     add_test(NAME translations COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/translations_test.py
         ${CMAKE_CURRENT_SOURCE_DIR}/src/qt/qml ${CMAKE_CURRENT_SOURCE_DIR}/translations)
+    set(test_qpa offscreen)
+    if(APPLE)
+        set(test_qpa cocoa)
+    endif()
     if(TARGET Qt6::qmltestrunner)
         # Native Windows styling needs window handles unavailable with the offscreen platform.
         add_test(NAME timing-ui COMMAND Qt6::qmltestrunner
             -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_timing_page.qml)
         set_tests_properties(timing-ui PROPERTIES TIMEOUT 30
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
+            ENVIRONMENT "QT_QPA_PLATFORM=${test_qpa};QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
         foreach(ui_test IN ITEMS monitor_slider monitor_card settings_window global_shortcuts night_light_settings location_map sdr_brightness_card)
             string(REPLACE "_" "-" test_name "${ui_test}")
             add_test(NAME ${test_name}-ui COMMAND Qt6::qmltestrunner
                 -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_${ui_test}.qml)
             set_tests_properties(${test_name}-ui PROPERTIES TIMEOUT 30
-                ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
+                ENVIRONMENT "QT_QPA_PLATFORM=${test_qpa};QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1")
         endforeach()
         if(WIN32)
             set_property(TEST timing-ui monitor-slider-ui monitor-card-ui settings-window-ui global-shortcuts-ui night-light-settings-ui location-map-ui sdr-brightness-card-ui
@@ -157,7 +192,7 @@ if(BUILD_TESTING)
     target_link_libraries(brightless_theme_test PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Widgets)
     add_test(NAME theme COMMAND brightless_theme_test)
     set_tests_properties(theme PROPERTIES TIMEOUT 30
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
+        ENVIRONMENT "QT_QPA_PLATFORM=${test_qpa};QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
     if(WIN32)
         set_property(TEST theme APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{WINDIR}/Fonts")
     endif()
@@ -196,15 +231,24 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME windows-sdr-transport COMMAND brightless_windows_sdr_transport_test)
     set_tests_properties(windows-sdr-transport PROPERTIES TIMEOUT 30)
+    add_executable(brightless_macos_ddc_test tests/macos_ddc_test.cpp src/platform/macos/ddcbackend.cpp)
+    target_include_directories(brightless_macos_ddc_test PRIVATE src)
+    target_link_libraries(brightless_macos_ddc_test PRIVATE Qt6::Core)
+    add_test(NAME macos-ddc COMMAND brightless_macos_ddc_test)
+    set_tests_properties(macos-ddc PROPERTIES TIMEOUT 30)
 
     add_executable(brightless_model_test tests/model_test.cpp)
     target_include_directories(brightless_model_test PRIVATE src)
     add_test(NAME model COMMAND brightless_model_test)
 
-    # Fake DDC transport; file-based autostart avoids touching the Windows Run registry in tests.
+    # Fake DDC transport; use file-based autostart to avoid the Windows Run registry in tests.
+    set(test_autostart src/platform/linux/autostart.cpp)
+    if(APPLE)
+        set(test_autostart src/platform/macos/autostart.cpp)
+    endif()
     add_executable(brightless_controller_test tests/controller_test.cpp
         src/brightlesscontroller.cpp src/brightlesscontroller.h src/settings.cpp
-        src/desktopintegration.cpp src/desktopintegration.h src/platform/linux/autostart.cpp)
+        src/desktopintegration.cpp src/desktopintegration.h ${test_autostart})
     target_include_directories(brightless_controller_test PRIVATE src)
     target_link_libraries(brightless_controller_test PRIVATE Qt6::Qml Qt6::Widgets)
     target_compile_definitions(brightless_controller_test PRIVATE BRIGHTLESS_TESTING)
@@ -216,6 +260,9 @@ if(BUILD_TESTING)
         target_compile_definitions(brightless_controller_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
         add_test(NAME windows-shortcuts COMMAND brightless_controller_test --shortcuts)
         set_tests_properties(windows-shortcuts PROPERTIES TIMEOUT 30)
+    elseif(APPLE)
+        add_test(NAME macos-menu-bar COMMAND brightless_controller_test --menu-bar)
+        set_tests_properties(macos-menu-bar PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=cocoa")
     else()
         target_link_libraries(brightless_controller_test PRIVATE Qt6::DBus KF6::GlobalAccel KF6::StatusNotifierItem)
     endif()
@@ -233,12 +280,23 @@ if(BUILD_TESTING)
         target_compile_definitions(brightless_battery_test PRIVATE BRIGHTLESS_TESTING)
         add_test(NAME battery COMMAND brightless_battery_test)
         set_tests_properties(battery PROPERTIES TIMEOUT 30)
+    elseif(APPLE)
+        add_executable(brightless_battery_test tests/macos_battery_test.cpp src/platform/macos/battery.cpp)
+        target_include_directories(brightless_battery_test PRIVATE src)
+        target_link_libraries(brightless_battery_test PRIVATE ${IOKIT_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
+        target_compile_definitions(brightless_battery_test PRIVATE BRIGHTLESS_TESTING)
+        add_test(NAME battery COMMAND brightless_battery_test)
+        set_tests_properties(battery PROPERTIES TIMEOUT 30)
     endif()
     add_test(NAME single-instance COMMAND brightless_instance_test)
     add_test(NAME single-instance-parallel COMMAND brightless_instance_test --parallel)
     set_tests_properties(single-instance single-instance-parallel PROPERTIES TIMEOUT 30)
 
-    if(NOT WIN32)
+    if(APPLE)
+        add_test(NAME app-smoke COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/app_smoke_test.py $<TARGET_FILE:brightless>)
+        set_tests_properties(app-smoke PROPERTIES TIMEOUT 45)
+    elseif(NOT WIN32)
         find_program(DBUS_RUN_SESSION dbus-run-session)
         if(DBUS_RUN_SESSION)
             add_test(NAME shortcut-validation COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:brightless_controller_test> --shortcuts)

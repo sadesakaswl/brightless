@@ -75,6 +75,12 @@ int main(int argc, char *argv[])
     };
     QObject::connect(&instance, &SingleInstance::activateRequested, window, activate);
     QObject::connect(&desktop, &DesktopIntegration::activateRequested, window, [activate] { activate({}); });
+#ifdef Q_OS_MACOS
+    // Cocoa sends an activation event when the user reopens the app from the Dock.
+    QObject::connect(&app, &QApplication::applicationStateChanged, window, [window, activate](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive && !window->isVisible()) activate({});
+    });
+#endif
     QObject::connect(&desktop, &DesktopIntegration::trayActivated, window, [controller, window, activate] {
         if (controller->hideOnTrayClick() && window->isVisible()
             && window->visibility() != QWindow::Minimized) {

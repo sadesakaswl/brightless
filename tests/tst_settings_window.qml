@@ -109,6 +109,15 @@ Item {
             tryCompare(loader, "status", Loader.Ready)
             compare(findChild(loader.item, "themeSelector").currentValue, "yellow")
         }
+        function test_platform_system_settings() {
+            const loader = findChild(settings, "settingsPage")
+            settings.open()
+            findChild(settings, "settingsCategory").currentIndex = 4
+            tryCompare(loader, "status", Loader.Ready)
+            for (const name of ["autostartRow", "autostartTrayRow", "globalShortcuts", "trayClickRow"])
+                compare(findChild(loader.item, name).visible, Qt.platform.os !== "osx", name)
+            compare(findChild(loader.item, "closeToTrayRow").visible, true)
+        }
 
         function test_wheel_updates_slider_values_without_scrolling_page() {
             const loader = findChild(settings, "settingsPage")

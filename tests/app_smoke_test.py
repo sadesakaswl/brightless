@@ -2,7 +2,7 @@
 """Launch a build or installed binary, check QML loading and second-instance activation.
 
 On Windows run this only in a disposable CI account: QStandardPaths uses that user's
-AppData. Linux runs with an isolated XDG configuration directory.
+AppData. Linux and macOS use temporary configuration directories.
 """
 import json
 import os
@@ -14,11 +14,16 @@ import time
 
 binary = str(Path(sys.argv[1]).resolve())
 with tempfile.TemporaryDirectory() as config, tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
-    env = {**os.environ, "XDG_CONFIG_HOME": config, "QT_QPA_PLATFORM": "windows" if os.name == "nt" else "offscreen",
+    macos = sys.platform == "darwin"
+    platform = "cocoa" if macos else "windows" if os.name == "nt" else "offscreen"
+    env = {**os.environ, "XDG_CONFIG_HOME": config, "QT_QPA_PLATFORM": platform,
            "QT_QUICK_BACKEND": "software", "QT_FORCE_STDERR_LOGGING": "1"}
+    if macos:
+        env.update(HOME=config, CFFIXED_USER_HOME=config)
+    config_root = Path(config, "Library", "Preferences") if macos else Path(config)
     if os.name != "nt":
-        settings = Path(config) / "brightless" / "settings.json"
-        settings.parent.mkdir()
+        settings = config_root / "brightless" / "settings.json"
+        settings.parent.mkdir(parents=True)
         settings.write_text(json.dumps({"timings": [
             {"time": "12:30", "monitor_id": "disconnected-monitor", "control": control,
              "value": value, "enabled": False}
@@ -29,6 +34,10 @@ with tempfile.TemporaryDirectory() as config, tempfile.TemporaryFile(mode="w+", 
         time.sleep(2)
         if first.poll() is not None:
             raise RuntimeError(f"Primary exited: {first.returncode}")
+        if os.name != "nt":
+            lock = config_root / "brightless" / "instance.lock"
+            if not lock.is_file() or lock.read_text().splitlines()[0] != str(first.pid):
+                raise RuntimeError("Primary did not lock the isolated configuration directory")
         for args in (["--autostart"], []):
             subprocess.run([binary, *args], env=env, stdout=log, stderr=log, check=True, timeout=15)
         if first.poll() is not None:

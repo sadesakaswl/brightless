@@ -19,7 +19,7 @@ class ReleaseTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.artifacts = self.root / "artifacts"
         self.artifacts.mkdir()
-        for name in ("brightless-0.5.0-win64.zip", "brightless-0.5.0-Linux.zip"):
+        for name in ("brightless-0.5.0-win64.zip", "brightless-0.5.0-Linux.zip", "brightless-macos-arm64.zip"):
             with zipfile.ZipFile(self.artifacts / name, "w") as archive:
                 archive.writestr("brightless", "binary")
         for suffix in ("-1-x86_64.pkg.tar.zst", "-1.fc44.x86_64.rpm", "-x86_64.AppImage", "-x86_64.flatpak"):
@@ -28,10 +28,11 @@ class ReleaseTest(unittest.TestCase):
 
     def test_names_and_checksums(self):
         assets = prepare_assets(self.artifacts, self.root / "output", "0.5.0")
-        self.assertEqual(len(assets), 8)
+        self.assertEqual(len(assets), 9)
         self.assertIn("brightless-v0.5.0-windows-x64.zip", [p.name for p in assets])
+        self.assertIn("brightless-v0.5.0-macos-arm64.zip", [p.name for p in assets])
         lines = assets[-1].read_text().splitlines()
-        self.assertEqual(len(lines), 7)
+        self.assertEqual(len(lines), 8)
         for line in lines:
             digest, name = line.split("  ")
             self.assertEqual(digest, hashlib.sha256((assets[-1].parent / name).read_bytes()).hexdigest())

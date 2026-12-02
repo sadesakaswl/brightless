@@ -566,6 +566,8 @@ ApplicationWindow {
                 spacing: 12
 
                 RowLayout {
+                    objectName: "autostartRow"
+                    visible: Qt.platform.os !== "osx"
                     Layout.fillWidth: true
                     Label {
                         text: qsTr("Autostart on login")
@@ -583,6 +585,8 @@ ApplicationWindow {
 
                 RowLayout {
                     id: autostartTrayRow
+                    objectName: "autostartTrayRow"
+                    visible: Qt.platform.os !== "osx"
                     readonly property bool optionEnabled: controller.autostart && !controller.hide_tray_icon
                     Layout.fillWidth: true
                     ToolTip.visible: autostartTrayHover.hovered
@@ -605,11 +609,15 @@ ApplicationWindow {
                 }
 
                 GlobalShortcuts {
+                    objectName: "globalShortcuts"
+                    visible: Qt.platform.os !== "osx"
                     Layout.fillWidth: true
                     desktop: settingsWindow.desktop
                 }
 
                 RowLayout {
+                    objectName: "trayClickRow"
+                    visible: Qt.platform.os !== "osx"
                     Layout.fillWidth: true
                     enabled: !controller.hide_tray_icon && settingsWindow.desktop.trayAvailable
                     Label {
@@ -627,6 +635,7 @@ ApplicationWindow {
                 }
 
                 RowLayout {
+                    objectName: "closeToTrayRow"
                     Layout.fillWidth: true
                     enabled: !controller.hide_tray_icon && settingsWindow.desktop.trayAvailable
                     Label {

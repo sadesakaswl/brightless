@@ -4,7 +4,7 @@
   <img src="resources/icon.png" alt="Brightless icon" width="192">
 </p>
 
-A Qt DDC/CI application for controlling external monitors on Linux and Windows.
+A Qt DDC/CI application for controlling external monitors on Linux, Windows, and Apple Silicon macOS.
 
 ## Features
 
@@ -17,7 +17,7 @@ A Qt DDC/CI application for controlling external monitors on Linux and Windows.
 - **Mouse wheel** — Configurable 1–10% slider steps; Linux also supports tray scrolling.
 - **Global shortcuts and OSD** — Configurable shortcuts with brightness/volume feedback through Plasma's OSD on Linux or Qt's OSD on Windows.
 - **Themes and settings** — System (desktop colors, e.g. Breeze), Light, Dark, AMOLED Black, Light/Dark Green, Light/Dark Blue, Purple, Red, Orange, Grey, Brown, or Yellow mode; adaptive monitor cards, scalable fonts, optional control visibility, custom VCP codes, and adjustable DDC delay.
-- **Tray and autostart** — Optional close-to-tray behavior and per-user login startup, including starting minimized to the tray.
+- **Tray and menu bar** — Optional close-to-tray behavior, with login startup on Linux and Windows.
 - **Saved preferences** — Atomic settings and window-size persistence, with frequent slider updates debounced.
 - **Single instance** — Launching Brightless again restores the existing window.
 - **Translations** — Automatically follows the system language: Chinese, English, French, German, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, or Turkish.
@@ -28,6 +28,7 @@ For monitor controls, enable **DDC/CI** in the external monitor's menu. Compatib
 
 - **Linux:** Qt/KDE and libddcutil runtime packages, plus permission to access I²C devices. SDR brightness requires KDE Plasma 6 Wayland with HDR enabled; battery triggers require UPower.
 - **Windows:** Windows 10/11 x64. SDR brightness requires HDR to be enabled in Windows display settings.
+- **macOS:** Apple Silicon (arm64), with a compatible external DDC/CI monitor. USB-C/DisplayPort is the best first connection to try; some HDMI ports and docks do not pass DDC/CI. Intel Macs, login startup, global shortcuts, Night Light, and SDR brightness in HDR are unavailable.
 
 ## Building
 
@@ -38,7 +39,7 @@ See [BUILD.md](BUILD.md) for dependencies, build and test commands, installation
 - **Monitor cards:** drag sliders or use the mouse wheel; dropdowns select input and power modes. HDR cards accept SDR brightness from 50–10,000 nits on Linux and the Windows SDR slider range of 80–480 nits on Windows. Tray scrolling and shortcuts still control DDC brightness.
 - **Settings:** open the gear button to configure appearance, monitor controls, schedules, and system integration. **Appearance → Theme** switches System, Light/Dark, AMOLED Black, and colored palettes immediately and saves the choice. System follows desktop colors; Fusion styling keeps colors consistent across platforms.
 - **Shortcuts:** in **Settings → System**, enable **global shortcuts**, choose an action, and record a key combination. Change or remove assignments in their rounded cards. Conflicts are reported, and disabling shortcuts preserves saved assignments.
-- **Tray:** enable **Close to tray icon** to keep running after closing the window. Click the tray icon or select **Show Brightless** to restore it.
+- **Tray:** enable **Close to tray icon** to keep running after closing the window. Click the tray icon or select **Show Brightless** to restore it. On macOS, use **Show Brightless** in the menu bar or reopen Brightless from the Dock.
 - **Refresh:** sliders and OSD show requested values, not hardware readback. Use refresh to reread monitors; errors appear in the main window.
 
 **SDR brightness on Windows:** Windows exposes one SDR white level for all SDR content shown on an HDR display. Brightless lists only displays with HDR currently enabled and adjusts that level from 80 to 480 nits, matching the range of Windows' own SDR content brightness slider. Slider moves are debounced, and normal shutdown flushes the newest pending changes. Refresh rereads the current values, including changes made from Windows settings. Failed writes stay reported until the same display is successfully changed again; refreshing or changing another display does not dismiss them. This control is separate from DDC brightness and from Night Light. It uses the undocumented `DisplayConfigSetDeviceInfo` packet type `-18`, which may change in a Windows update; if that happens, Brightless reports the failure in the main window rather than writing. Brightless does not restore the previous white level on exit. Remote sessions, some mixed-HDR/multi-monitor arrangements, and other color-management tools may prevent a display from appearing or may override its value.
@@ -62,8 +63,9 @@ Brightless must remain running, but its window can be hidden. Unsupported contro
 
 - **Linux:** `$XDG_CONFIG_HOME/brightless/settings.json`, normally `~/.config/brightless/settings.json`.
 - **Windows:** `%LOCALAPPDATA%/brightless/settings.json`; Night Light uses a separate atomically saved `%LOCALAPPDATA%/brightless/night-light.json`. Shortcut assignments are stored separately in the per-user Qt settings registry.
+- **macOS:** `~/Library/Preferences/brightless/settings.json`.
 
-Linux monitor IDs include the I²C bus, so moving a monitor between connectors may require reapplying per-monitor settings.
+Linux and macOS monitor IDs include the connection, so moving a monitor between ports may require reapplying per-monitor settings.
 
 ## License
 

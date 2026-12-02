@@ -176,11 +176,12 @@ int main()
     }
     expectQuery(0x60, 0xdc);
     expectReply(0x60, 0, 0, 0, false, Status::Disconnected);
-    check(std::ranges::none_of(read(dp, codes), &std::optional<Value>::has_value),
+    const auto hasValue = [](const auto &value) { return value.has_value(); };
+    check(std::ranges::none_of(read(dp, codes), hasValue),
           "abort and discard stale readings on disconnect");
     check(transfers.empty(), "unsupported codes must not be retried; invalid replies are bounded");
     transfers.push_back({20, Direction::Write, 0xb7, 0x50, {0x82, 0x01, 0xf4, 0x49}, Status::Disconnected});
-    check(std::ranges::none_of(read(hdmi, {0xf4, 0x12, 0x62, 0x60, 0xd6}), &std::optional<Value>::has_value),
+    check(std::ranges::none_of(read(hdmi, {0xf4, 0x12, 0x62, 0x60, 0xd6}), hasValue),
           "use the bridge and alternate addresses when querying custom VCP codes");
 
     expectEdid(10, panel);

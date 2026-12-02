@@ -636,21 +636,30 @@ void BrightlessController::setAutoDdcReconnect(bool enabled)
         reconnectTimer_.start();
     } else {
         reconnectTimer_.stop();
+        displayWakePending_ = false;
         retryDdcReconnect_ = false;
     }
     saveSettings();
     emit autoDdcReconnectChanged();
 }
 
+void BrightlessController::refreshAfterDisplayWake()
+{
+    if (!autoDdcReconnect_) return;
+    displayWakePending_ = true;
+    checkDdcAvailability();
+}
+
 void BrightlessController::checkDdcAvailability()
 {
     if (loading_) return;
     const auto previous = std::exchange(availableDdcDevices_, brightless::ddc::availableDevices());
+    const bool woke = std::exchange(displayWakePending_, false);
     const bool retry = std::exchange(retryDdcReconnect_, false);
     const bool appeared = std::ranges::any_of(availableDdcDevices_, [&previous](const auto &device) {
         return !previous.contains(device);
     });
-    if (appeared) {
+    if (woke || appeared) {
         scanMonitors(true);
     } else if (retry && !availableDdcDevices_.isEmpty() && availableDdcDevices_ == previous) {
         scanMonitors(false);

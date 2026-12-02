@@ -40,10 +40,16 @@ BOOL registerHotKeyForTest(HWND window, int id, UINT modifiers, UINT key)
     return RegisterHotKey(window, id, modifiers, key);
 }
 #elif defined(Q_OS_MACOS)
+#include "platform/macos/lifecycle.h"
 #include <QIcon>
 #include <QMenu>
 #include <QPixmap>
 #include <QTimer>
+#include <QWindow>
+
+bool reopenFromDockForTest();
+void postMacWakeForTest(bool displayOnly);
+void postMacDisplaySleepForTest();
 #else
 #include "global_shortcuts_service.h"
 #endif
@@ -783,10 +789,77 @@ int runMenuBarTest(int argc, char *argv[])
     QObject::connect(&desktop, &DesktopIntegration::activateRequested, &app, [&] { activated = true; });
     menu->actions().first()->trigger();
     if (!activated) return 7;
+
+    QWindow window;
+    window.show();
+    app.processEvents();
+    if (!window.close() || window.isVisible()) return 8;
+    app.processEvents();
+    brightless::macos::watchDockReopen(window, [&window] { window.show(); });
+    if (!reopenFromDockForTest()) return 9;
+    app.processEvents();
+    if (!window.isVisible()) return 10;
+
     auto *quit = menu->actions().last();
     QTimer::singleShot(0, quit, &QAction::trigger);
-    QTimer::singleShot(1000, &app, [&] { app.exit(8); });
+    QTimer::singleShot(1000, &app, [&] { app.exit(11); });
     return app.exec();
+}
+
+int runDisplayWakeTest(int argc, char *argv[])
+{
+    QTemporaryDir config;
+    if (!config.isValid()) return 1;
+    qputenv("BRIGHTLESS_TEST_CONFIG", config.path().toUtf8());
+    QApplication app(argc, argv);
+    BrightlessController controller;
+    osAvailableDevices = {QStringLiteral("monitor-0"), QStringLiteral("monitor-1")};
+    initialize(controller);
+    brightless::macos::watchDisplayWake(controller);
+    const auto check = [](bool condition, const char *message) {
+        if (!condition) qCritical().noquote() << "Display wake check failed:" << message;
+        return condition;
+    };
+    const auto waitFor = [&](auto condition, int timeoutMs) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!condition() && timer.elapsed() < timeoutMs) {
+            app.processEvents();
+            QThread::msleep(1);
+        }
+        return condition();
+    };
+    int completedScans = 0;
+    QObject::connect(&controller, &BrightlessController::loadingChanged, &app, [&] {
+        if (controller.loading()) return;
+        if (++completedScans == 1) failReads = false;
+    });
+
+    postMacWakeForTest(false);
+    postMacDisplaySleepForTest();
+    if (!check(!waitFor([&] { return completedScans != 0; }, 3500),
+               "a new sleep did not cancel the pending wake scan")) return 1;
+
+    failReads = true;
+    responses[0][0x10] = {100, 72};
+    postMacWakeForTest(false);
+    if (!check(!controller.loading(), "the wake scan did not wait for displays to settle")) return 1;
+    if (!check(waitFor([&] { return completedScans == 2; }, 7500) && controller.monitorCount() == 2
+               && controller.brightness(0) == 72,
+               "system wake with unchanged display IDs did not retry and read fresh hardware values")) return 1;
+
+    responses[0][0x10] = {100, 81};
+    postMacWakeForTest(true);
+    postMacWakeForTest(true);
+    if (!check(waitFor([&] { return completedScans == 3; }, 5500) && controller.brightness(0) == 81,
+               "display-only wake did not rediscover the monitors")) return 1;
+    if (!check(!waitFor([&] { return completedScans != 3; }, 2200),
+               "duplicate wake notifications started redundant scans")) return 1;
+
+    postMacWakeForTest(false);
+    controller.setAutoDdcReconnect(false);
+    return check(!waitFor([&] { return completedScans != 3; }, 3500),
+                 "disabling automatic reconnect must prevent wake scans") ? 0 : 1;
 }
 #endif
 
@@ -1305,6 +1378,8 @@ int main(int argc, char *argv[])
         if (result) std::cerr << "Menu bar check failed: " << result << '\n';
         return result;
     }
+    if (argc == 2 && std::strcmp(argv[1], "--display-wake") == 0)
+        return runDisplayWakeTest(argc, argv);
 #else
     if (argc == 2 && std::strcmp(argv[1], "--shortcuts") == 0)
         return runShortcutTests(argc, argv);

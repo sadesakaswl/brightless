@@ -99,6 +99,7 @@ public:
     Q_INVOKABLE void remove_timing(int index);
 
     Q_INVOKABLE void initialize();
+    void refreshAfterDisplayWake();
     Q_INVOKABLE bool monitor_available(int index) const;
     Q_INVOKABLE int brightness(int index) const;
     Q_INVOKABLE void set_brightness(int index, int value);
@@ -194,6 +195,7 @@ private:
     bool loading_ = false;
     bool rescanRequested_ = false;
     QStringList availableDdcDevices_;
+    bool displayWakePending_ = false;
     bool retryDdcReconnect_ = false;
     QTimer reconnectTimer_;
     QTimer settingsTimer_;

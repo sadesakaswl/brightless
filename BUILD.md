@@ -62,7 +62,7 @@ CI packages the deployed `.app` with Qt and uses an ad-hoc signature. Downloads 
 - `monitor-discovery` checks disconnect, pending writes, and reconnect with fake DDC devices on each platform.
 - `single-instance-parallel` checks concurrent launches over the native local IPC transport. Manual launches must each activate once; autostart launches must not activate.
 - `battery` checks that native readers report valid percentages and ignore unavailable readings, without a physical battery.
-- `macos-ddc` exercises EDID discovery, all five VCP queries, custom addressing, retries, identity checks, and writes with a fake IOKit transport. `macos-menu-bar` and `app-smoke` exercise native desktop integration and app startup without a monitor.
+- `macos-ddc` exercises EDID discovery, all five VCP queries, custom addressing, retries, identity checks, and writes with a fake IOKit transport. `macos-display-wake` injects AppKit wake notifications and checks rediscovery when display IDs stay the same. `macos-menu-bar` exercises menu actions and Cocoa's Dock reopen handler. `app-smoke` checks packaged app startup without a monitor.
 
 On a physical Mac, test each supported control after a refresh, unplug/replug with automatic reconnect enabled, and check that two monitors retain distinct settings. Repeat after sleep/wake and on the ports or docks you intend to use. Check **Show Brightless**, reopening from the Dock, and **Quit** after closing to the menu bar. On a MacBook, verify that a battery schedule triggers when it reaches its threshold.
 

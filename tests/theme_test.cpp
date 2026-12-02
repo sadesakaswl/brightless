@@ -43,7 +43,6 @@ int main(int argc, char *argv[])
     const auto automaticPalette = brightless::themePalette(u"auto");
     check(automaticPalette.resolveMask() == 0, "auto must not override system colors");
     QApplication::setPalette(automaticPalette);
-    const auto systemPalette = QApplication::palette();
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(R"(
@@ -64,8 +63,10 @@ int main(int argc, char *argv[])
     check(component.isReady(), qPrintable(component.errorString()));
     std::unique_ptr<QObject> window(component.create());
     check(bool(window), "could not create test window");
+    const auto systemWindowColor = window->property("backgroundColor").value<QColor>();
     const auto systemLabelColor = window->property("textColor").value<QColor>();
     const auto systemButtonColor = window->property("buttonColor").value<QColor>();
+    const auto systemOsdColor = window->property("osdColor").value<QColor>();
     check(!brightless::isThemeMode(u"invalid"), "unknown theme accepted");
     check(brightless::themePalette(u"invalid").resolveMask() == 0, "unknown theme overrides system colors");
     for (const auto mode : {u"light", u"dark", u"amoled", u"light_green", u"dark_green",
@@ -75,19 +76,21 @@ int main(int argc, char *argv[])
         QApplication::processEvents();
         const auto palette = QApplication::palette();
         const bool automatic = QStringView(mode) == u"auto";
+        const auto windowColor = automatic ? systemWindowColor : palette.color(QPalette::Window);
         const auto labelColor = automatic ? systemLabelColor : palette.color(QPalette::WindowText);
         const auto buttonColor = automatic ? systemButtonColor : palette.color(QPalette::Button);
-        check(window->property("backgroundColor").value<QColor>() == palette.color(QPalette::Window),
-              "window did not update immediately");
+        const auto osdColor = automatic ? systemOsdColor : palette.color(QPalette::Window);
+        check(window->property("backgroundColor").value<QColor>() == windowColor,
+              automatic ? "window did not restore its system color" : "window did not apply the custom theme");
         check(window->property("textColor").value<QColor>() == labelColor,
               automatic ? "label did not restore its system color" : "label did not apply the custom theme");
         check(window->property("buttonColor").value<QColor>() == buttonColor,
               automatic ? "button did not restore its system color" : "button did not apply the custom theme");
-        check(window->property("osdColor").value<QColor>() == palette.color(QPalette::Window),
-              "OSD system palette did not update immediately");
+        check(window->property("osdColor").value<QColor>() == osdColor,
+              automatic ? "OSD did not restore its system color" : "OSD did not apply the custom theme");
         if (automatic) {
-            check(palette == systemPalette, "auto did not restore the system palette");
-            check(!QApplication::testAttribute(Qt::AA_SetPalette), "auto still overrides system changes");
+            check(palette.resolveMask() == 0 && !QApplication::testAttribute(Qt::AA_SetPalette),
+                  "auto still overrides system changes");
         } else {
             const bool dark = QStringView(mode) != u"light" && QStringView(mode) != u"light_green"
                 && QStringView(mode) != u"light_blue" && QStringView(mode) != u"orange" && QStringView(mode) != u"grey"

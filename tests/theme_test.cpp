@@ -40,8 +40,10 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    const auto automaticPalette = brightless::themePalette(u"auto");
+    check(automaticPalette.resolveMask() == 0, "auto must not override system colors");
+    QApplication::setPalette(automaticPalette);
     const auto systemPalette = QApplication::palette();
-    check(brightless::themePalette(u"auto").resolveMask() == 0, "auto must not override system colors");
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(R"(
